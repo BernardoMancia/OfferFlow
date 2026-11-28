@@ -68,7 +68,7 @@ const cfg = {
   host: (process.env.WHATSAPP_BRIDGE_HOST || '127.0.0.1').trim() || '127.0.0.1',
   port: parseInt(process.env.WHATSAPP_BRIDGE_PORT || '8101', 10) || 8101,
   bridgeSecret: (process.env.WHATSAPP_BRIDGE_SECRET || '').trim(),
-  channelMode: (process.env.WHATSAPP_CHANNEL_MODE || 'multi_channel').trim().toLowerCase(),
+  channelMode: (process.env.WHATSAPP_CHANNEL_MODE || 'single_channel').trim().toLowerCase(),
   autoSetup: parseBool(process.env.WHATSAPP_AUTO_SETUP, true),
   pairingPhone: (process.env.WHATSAPP_PAIRING_PHONE || '').replace(/\D+/g, ''),
   createDelayMs: Math.max(2500, parseInt(process.env.WHATSAPP_CREATE_DELAY_MS || '4500', 10) || 4500),

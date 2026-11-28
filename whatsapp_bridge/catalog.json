@@ -4,10 +4,12 @@
     {
       "key": "hub",
       "title": "⚡ Comunidade OfferFlow • Ofertas ML",
+      "single_channel_title": "⚡ OfferFlow • Ofertas Mercado Livre",
       "short_name": "Comunidade OfferFlow",
       "emoji": "⚡",
       "avatar_file": "whatsapp_hub.jpg",
-      "description": "⚡ Comunidade Oficial OfferFlow — Curadoria 100% Mercado Livre com produtos novos/recondicionados, vendedores reputação Verde/Amarela e acesso rápido aos nossos 8 canais de categorias."
+      "description": "⚡ Comunidade Oficial OfferFlow — Curadoria 100% Mercado Livre com produtos novos/recondicionados, vendedores reputação Verde/Amarela e acesso rápido aos nossos 8 canais de categorias.",
+      "single_channel_description": "⚡ Ofertas verificadas 100% Mercado Livre em tempo real: Tech, Games, Casa, Ferramentas, Moda, Beleza, Pet e Bebês — apenas produtos novos/recondicionados e vendedores reputação Verde ou Amarela."
     },
     {
       "key": "ofertas_bugs",

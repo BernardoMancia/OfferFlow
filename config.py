@@ -168,7 +168,7 @@ class Settings:
         default_factory=lambda: os.getenv("WHATSAPP_BRIDGE_SECRET", "").strip()
     )
     whatsapp_channel_mode: str = field(
-        default_factory=lambda: os.getenv("WHATSAPP_CHANNEL_MODE", "multi_channel").strip().lower()
+        default_factory=lambda: os.getenv("WHATSAPP_CHANNEL_MODE", "single_channel").strip().lower()
     )
     whatsapp_auto_spawn: bool = field(
         default_factory=lambda: _parse_bool(os.getenv("WHATSAPP_AUTO_SPAWN", "false"), False)

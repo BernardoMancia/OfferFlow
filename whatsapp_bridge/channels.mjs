@@ -114,7 +114,22 @@ function extractInviteFromMetadata(meta) {
   return buildInviteUrl(code);
 }
 
-function formatHubDirectoryWhatsApp(catalogChannels, stateChannels) {
+function formatHubDirectoryWhatsApp(catalogChannels, stateChannels, channelMode) {
+  if (channelMode === 'single_channel') {
+    return [
+      '⚡ *BEM-VINDO AO CANAL OFFERFLOW • OFERTAS ML*',
+      '━━━━━━━━━━━━━━━━━━━━',
+      '',
+      'Aqui você recebe *todas as melhores ofertas, cupons e quedas reais de preço do Mercado Livre* em um só lugar — Tech, Games, Casa, Ferramentas, Moda, Beleza, Pet & Bebês:',
+      '',
+      '✅ *Apenas produtos Novos ou Recondicionados*',
+      '🏅 *Apenas vendedores reputação Verde ou Amarela*',
+      '⚡ *Links oficiais encurtados Mercado Livre (meli.la)*',
+      '',
+      '🔔 _Ative o sininho no topo deste canal para receber as quedas de preço e bugs na hora!_'
+    ].join('\n');
+  }
+
   const lines = [
     '⚡ *BEM-VINDO À COMUNIDADE OFFERFLOW*',
     '━━━━━━━━━━━━━━━━━━━━',
@@ -175,7 +190,13 @@ export async function autoSetupChannels(sock, cfg, options = {}) {
 
   const targetSpecs =
     cfg.channelMode === 'single_channel'
-      ? catalog.channels.filter((c) => c.key === 'hub')
+      ? catalog.channels
+          .filter((c) => c.key === 'hub')
+          .map((c) => ({
+            ...c,
+            title: c.single_channel_title || c.title,
+            description: c.single_channel_description || c.description
+          }))
       : catalog.channels;
 
   logLine(
@@ -330,7 +351,7 @@ export async function autoSetupChannels(sock, cfg, options = {}) {
 
   if (hubEntry && hubEntry.jid && (!hubEntry.welcomed || createdAny || force)) {
     try {
-      const dirText = formatHubDirectoryWhatsApp(catalog.channels, state.channels);
+      const dirText = formatHubDirectoryWhatsApp(catalog.channels, state.channels, cfg.channelMode);
       await sock.sendMessage(hubEntry.jid, { text: dirText });
       hubEntry.welcomed = true;
       saveChannelState(cfg.stateFile, state);

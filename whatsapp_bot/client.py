@@ -111,8 +111,10 @@ class WhatsAppBridgeClient:
             logger.warning("Publicação WhatsApp bloqueada: oferta sem link de afiliado ML.")
             return False
 
-        hub_ch = database.get_whatsapp_channel("hub")
-        hub_url = str(hub_ch.get("invite_url") or "") if hub_ch else ""
+        hub_url = ""
+        if self.cfg.whatsapp_channel_mode != "single_channel":
+            hub_ch = database.get_whatsapp_channel("hub")
+            hub_url = str(hub_ch.get("invite_url") or "") if hub_ch else ""
         text = format_whatsapp_offer_message(offer, hub_url=hub_url or None)
         topic_key = str(offer.get("topic_key") or "ofertas_bugs")
         image_url = str(offer.get("image_url") or "").strip()
