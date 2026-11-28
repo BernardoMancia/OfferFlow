@@ -28,6 +28,7 @@ from telegram_bot.admin_handlers import (
     _build_admin_panel_view,
     _check_command_admin,
     cmd_afiliado,
+    cmd_blackfriday,
     cmd_canais,
     cmd_configurar_afiliado,
     cmd_cookie,
@@ -141,6 +142,7 @@ def main() -> None:
     app.add_handler(CommandHandler(["testar_oferta", "teste"], cmd_testar_oferta))
     app.add_handler(CommandHandler(["forcar_busca", "buscar"], cmd_forcar_busca))
     app.add_handler(CommandHandler(["whatsapp", "wa"], cmd_whatsapp))
+    app.add_handler(CommandHandler(["blackfriday", "bf"], cmd_blackfriday))
     app.add_handler(CallbackQueryHandler(handle_admin_callback))
 
     app.add_handler(

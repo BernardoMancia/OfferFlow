@@ -129,7 +129,10 @@ class Settings:
         default_factory=lambda: os.getenv("WEB_PUBLIC_URL", "").strip()
     )
     app_version: str = field(
-        default_factory=lambda: os.getenv("APP_VERSION", "2.3.2").strip()
+        default_factory=lambda: os.getenv("APP_VERSION", "2.4.0").strip()
+    )
+    app_timezone: str = field(
+        default_factory=lambda: os.getenv("APP_TIMEZONE", "America/Sao_Paulo").strip() or "America/Sao_Paulo"
     )
     app_runtime: str = field(
         default_factory=lambda: os.getenv("APP_RUNTIME", "local").strip()
@@ -183,7 +186,19 @@ class Settings:
         default_factory=lambda: int(os.getenv("ML_HUNTER_INTERVAL_MIN", "4"))
     )
     publish_interval_sec: int = field(
-        default_factory=lambda: int(os.getenv("PUBLISH_INTERVAL_SEC", "120"))
+        default_factory=lambda: int(os.getenv("PUBLISH_INTERVAL_SEC", "900"))
+    )
+    publish_interval_min: int = field(
+        default_factory=lambda: int(os.getenv("PUBLISH_INTERVAL_MIN", "15"))
+    )
+    black_friday_publish_interval_min: int = field(
+        default_factory=lambda: int(os.getenv("BLACK_FRIDAY_PUBLISH_INTERVAL_MIN", "5"))
+    )
+    black_friday_mode: str = field(
+        default_factory=lambda: os.getenv("BLACK_FRIDAY_MODE", "auto").strip().lower() or "auto"
+    )
+    black_friday_extra_dates: str = field(
+        default_factory=lambda: os.getenv("BLACK_FRIDAY_EXTRA_DATES", "").strip()
     )
     project_name: str = field(
         default_factory=lambda: os.getenv("PROJECT_NAME", "offerflow").strip()

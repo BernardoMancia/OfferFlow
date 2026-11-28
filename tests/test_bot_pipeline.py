@@ -637,3 +637,50 @@ def test_expanded_ml_multi_category_scrapers_and_third_party_stripping() -> None
     assert _is_unresolved_third_party_ml_shortlink("https://www.mercadolivre.com.br/social/promotop") is True
     assert _is_unresolved_third_party_ml_shortlink("https://meli.la/2HZPg8v") is True
     assert _is_unresolved_third_party_ml_shortlink("https://www.mercadolivre.com.br/mouse/p/MLB77290516") is False
+
+
+def test_clock_aligned_15min_and_black_friday_5min_schedule(tmp_path: Path) -> None:
+    from datetime import date
+    from core.schedule_policy import (
+        get_active_publish_interval_minutes,
+        get_black_friday_date,
+        get_next_publish_slot,
+        is_black_friday_active,
+        should_publish_at_clock,
+    )
+
+    test_db = DatabaseManager(db_path=tmp_path / "sched_test.db")
+
+    assert get_black_friday_date(2024) == date(2024, 11, 29)
+    assert get_black_friday_date(2025) == date(2025, 11, 28)
+    assert get_black_friday_date(2026) == date(2026, 11, 27)
+    assert get_black_friday_date(2027) == date(2027, 11, 26)
+
+    normal_day = datetime(2026, 11, 28, 14, 0)
+    assert is_black_friday_active(normal_day, database=test_db) is False
+    assert get_active_publish_interval_minutes(normal_day, database=test_db) == 15
+    assert should_publish_at_clock(datetime(2026, 11, 28, 14, 0), database=test_db) is True
+    assert should_publish_at_clock(datetime(2026, 11, 28, 14, 5), database=test_db) is False
+    assert should_publish_at_clock(datetime(2026, 11, 28, 14, 10), database=test_db) is False
+    assert should_publish_at_clock(datetime(2026, 11, 28, 14, 15), database=test_db) is True
+    assert should_publish_at_clock(datetime(2026, 11, 28, 14, 30), database=test_db) is True
+    assert should_publish_at_clock(datetime(2026, 11, 28, 14, 45), database=test_db) is True
+    assert get_next_publish_slot(datetime(2026, 11, 28, 13, 52, 10), database=test_db) == datetime(2026, 11, 28, 14, 0)
+    assert get_next_publish_slot(datetime(2026, 11, 28, 14, 0, 1), database=test_db) == datetime(2026, 11, 28, 14, 15)
+
+    bf_day = datetime(2026, 11, 27, 14, 5)
+    assert is_black_friday_active(bf_day, database=test_db) is True
+    assert get_active_publish_interval_minutes(bf_day, database=test_db) == 5
+    for minute in (0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55):
+        assert should_publish_at_clock(datetime(2026, 11, 27, 14, minute), database=test_db) is True
+    assert should_publish_at_clock(datetime(2026, 11, 27, 14, 7), database=test_db) is False
+    assert get_next_publish_slot(datetime(2026, 11, 27, 14, 0, 2), database=test_db) == datetime(2026, 11, 27, 14, 5)
+
+    test_db.set_config("black_friday_mode", "on")
+    assert is_black_friday_active(normal_day, database=test_db) is True
+    assert should_publish_at_clock(datetime(2026, 11, 28, 14, 5), database=test_db) is True
+    test_db.set_config("black_friday_mode", "off")
+    assert is_black_friday_active(bf_day, database=test_db) is False
+    assert should_publish_at_clock(datetime(2026, 11, 27, 14, 5), database=test_db) is False
+    test_db.set_config("black_friday_mode", "auto")
+    assert is_black_friday_active(bf_day, database=test_db) is True

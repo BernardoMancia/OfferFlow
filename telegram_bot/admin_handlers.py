@@ -19,6 +19,12 @@ from classifier.catalogs import BOT_BRAND_NAME, CHANNEL_CATALOG, OFFICIAL_TOPICS
 from classifier.ml_compliance import evaluate_ml_compliance
 from classifier.topic_router import classify_offer_topic
 from config import settings
+from core.schedule_policy import (
+    format_publish_cadence_status,
+    get_black_friday_date,
+    get_black_friday_mode,
+    get_now_in_app_tz,
+)
 from core.scheduler import (
     job_scrape_aggregators,
     job_scrape_ml_categories,
@@ -156,6 +162,7 @@ def _build_admin_panel_view() -> tuple[str, InlineKeyboardMarkup]:
         f"🎛️ <b>PAINEL DE CONTROLE DO ADMINISTRADOR • {BOT_BRAND_NAME.upper()}</b>",
         "━━━━━━━━━━━━━━━━━━━━",
         f"▶️ <b>Publicador:</b> {'⏸️ PAUSADO' if paused else '🟢 ATIVO (100% ML • Round-Robin)'}",
+        f"⏱️ <b>Cadência:</b> {format_publish_cadence_status(database=db)}",
         f"💰 <b>Afiliado ML:</b> {'✅ Monetização 100% Ativa' if aff_active else '🔴 PENDENTE (/configurar_afiliado)'}",
         f"📢 <b>Canais Vinculados:</b> <b>{stats.get('linked_channels', 0)}/{stats.get('total_channels', 8)}</b> | Comunidade Hub: {'✅' if stats.get('hub_linked') else '⚠️'}",
         f"🌙 <b>Modo Noturno:</b> {'🔕 Ativo agora' if is_quiet_hours() else '🔔 Diurno normal'}",
@@ -213,6 +220,7 @@ async def cmd_status(
         f"🤖 <b>Status do {BOT_BRAND_NAME} (100% Mercado Livre Afiliados)</b>",
         "━━━━━━━━━━━━━━━━━━━━",
         f"▶️ <b>Publicador:</b> {'⏸️ PAUSADO (/retomar)' if stats.get('is_paused') else '🟢 ATIVO (Round-Robin)'}",
+        f"⏱️ <b>Cadência:</b> {format_publish_cadence_status(database=db)}",
         f"💰 <b>Monetização ML:</b> {'✅ ATIVA (Trava de Afiliado Ligada)' if aff_ok else '🔴 PENDENTE — envie /configurar_afiliado <seu_link_ml>'}",
         f"📢 <b>Canais de Categoria:</b> <b>{stats.get('linked_channels', 0)}/{stats.get('total_channels', 8)}</b> | Hub: {'✅ Vinculado' if stats.get('hub_linked') else '⚠️ Pendente'}",
         f"🌙 <b>Modo Noturno ({settings.quiet_hours_start}–{settings.quiet_hours_end}):</b> {'🔕 Ativo agora' if is_quiet_hours() else '🔔 Horário diurno'}",
@@ -937,4 +945,49 @@ async def cmd_whatsapp(
         "\n".join(lines),
         parse_mode=ParseMode.HTML,
         disable_web_page_preview=True,
+    )
+
+
+async def cmd_blackfriday(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    if not await _check_command_admin(update, context):
+        return
+    message = update.effective_message
+    if not message:
+        return
+
+    now = get_now_in_app_tz()
+    bf_date = get_black_friday_date(now.year)
+
+    if context.args:
+        arg = context.args[0].strip().lower()
+        if arg in ("on", "ativar", "ligar", "sim"):
+            db.set_config("black_friday_mode", "on")
+        elif arg in ("off", "desativar", "desligar", "nao", "não"):
+            db.set_config("black_friday_mode", "off")
+        elif arg in ("auto", "automatico", "automático"):
+            db.set_config("black_friday_mode", "auto")
+        else:
+            await message.reply_text(
+                "⚠️ Use: <code>/blackfriday auto</code>, <code>/blackfriday on</code> ou <code>/blackfriday off</code>.",
+                parse_mode=ParseMode.HTML,
+            )
+            return
+
+    mode = get_black_friday_mode(database=db)
+    status_line = format_publish_cadence_status(now=now, database=db)
+    await message.reply_text(
+        "🖤 <b>Controle de Cadência & Black Friday</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━\n"
+        f"• <b>Estado atual:</b> {status_line}\n"
+        f"• <b>Modo configurado:</b> <code>{mode}</code>\n"
+        f"• <b>Black Friday oficial ({now.year}):</b> <code>{bf_date.strftime('%d/%m/%Y')}</code>\n"
+        f"• <b>Horários normais:</b> :00, :15, :30, :45 ({settings.publish_interval_min} min)\n"
+        f"• <b>Horários Black Friday:</b> :00, :05, :10, ..., :55 ({settings.black_friday_publish_interval_min} min)\n\n"
+        "🛠️ <b>Comandos:</b>\n"
+        "• <code>/blackfriday auto</code> — Automático na Black Friday\n"
+        "• <code>/blackfriday on</code> — Forçar modo 5 em 5 min agora (ex: Black Weekend / Esquenta)\n"
+        "• <code>/blackfriday off</code> — Manter 15 em 15 min",
+        parse_mode=ParseMode.HTML,
     )

@@ -38,7 +38,11 @@ def _parse_hhmm(value: str, default_h: int, default_m: int) -> int:
 
 
 def is_quiet_hours(now: Optional[datetime] = None) -> bool:
-    dt = now or datetime.now()
+    if now is None:
+        from core.schedule_policy import get_now_in_app_tz
+        dt = get_now_in_app_tz()
+    else:
+        dt = now
     current_min = dt.hour * 60 + dt.minute
     start_min = _parse_hhmm(settings.quiet_hours_start, 23, 30)
     end_min = _parse_hhmm(settings.quiet_hours_end, 7, 30)

@@ -8,6 +8,12 @@ from telegram.ext import Application
 
 from config import settings
 from core.pipeline import ingest_scraped_offers
+from core.schedule_policy import (
+    format_publish_cadence_status,
+    get_app_timezone,
+    get_now_in_app_tz,
+    should_publish_at_clock,
+)
 from core.telemetry import send_heartbeat, write_app_manifest
 from database.db import db
 from database.logger import get_logger
@@ -94,8 +100,16 @@ async def job_scrape_ml_categories() -> int:
     return added
 
 
+async def job_scheduled_publish(bot, database=db) -> bool:
+    now = get_now_in_app_tz()
+    if not should_publish_at_clock(now, database=database):
+        return False
+    return await process_next_queued_offer(bot, database)
+
+
 async def post_init(application: Application) -> None:
-    scheduler = AsyncIOScheduler()
+    app_tz = get_app_timezone()
+    scheduler = AsyncIOScheduler(timezone=app_tz)
 
     scheduler.add_job(
         job_scrape_ml_offers,
@@ -125,13 +139,15 @@ async def post_init(application: Application) -> None:
     )
 
     scheduler.add_job(
-        process_next_queued_offer,
-        "interval",
-        seconds=settings.publish_interval_sec,
+        job_scheduled_publish,
+        "cron",
+        minute="*/5",
+        second=0,
         args=[application.bot, db],
         id="publisher_queue",
         max_instances=1,
         coalesce=True,
+        misfire_grace_time=45,
     )
 
     scheduler.add_job(
@@ -195,7 +211,7 @@ async def post_init(application: Application) -> None:
         f"Ofertas ML={settings.ml_offers_interval_min}m, "
         f"Mais Vendidos={settings.ml_hunter_interval_min}m, "
         f"Agregadores ML-Only={settings.aggregator_interval_min}m, "
-        f"Publicador={settings.publish_interval_sec}s."
+        f"Publicador={format_publish_cadence_status(database=db)}."
     )
 
     await configure_bot_profile(application.bot)
@@ -219,7 +235,6 @@ async def post_init(application: Application) -> None:
                     )
             await job_scrape_ml_offers()
             await job_scrape_aggregators()
-            await process_next_queued_offer(application.bot, db)
         except Exception as exc:
             logger.error(f"Erro no ciclo inicial de aquecimento: {exc}")
 
