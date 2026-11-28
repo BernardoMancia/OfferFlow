@@ -133,9 +133,10 @@ class WhatsAppBridgeClient:
                 if resp.status_code == 200:
                     data = resp.json()
                     if data.get("ok"):
+                        srv_id = data.get("server_id") or "ok"
                         logger.info(
                             f"Oferta publicada no Canal WhatsApp [{data.get('category_key', topic_key)}] "
-                            f"(foto={data.get('has_photo', False)}): {offer.get('title')}"
+                            f"(foto={data.get('has_photo', False)}, server_id={srv_id}): {offer.get('title')}"
                         )
                         return True
                 logger.warning(f"Falha ao publicar oferta no WhatsApp ({resp.status_code}): {resp.text[:200]}")

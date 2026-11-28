@@ -73,7 +73,7 @@ const cfg = {
   pairingPhone: (process.env.WHATSAPP_PAIRING_PHONE || '').replace(/\D+/g, ''),
   createDelayMs: Math.max(2500, parseInt(process.env.WHATSAPP_CREATE_DELAY_MS || '4500', 10) || 4500),
   appName: (process.env.WHATSAPP_APP_NAME || 'offerflow-whatsapp').trim(),
-  appVersion: (process.env.APP_VERSION || '2.2.0').trim(),
+  appVersion: (process.env.APP_VERSION || '2.3.2').trim(),
   appRuntime: (process.env.APP_RUNTIME || 'local').trim(),
   appServiceName: (process.env.WHATSAPP_SERVICE_NAME || 'offerflow-whatsapp').trim(),
   appOwnerUser: (process.env.APP_OWNER_USER || '').trim(),
@@ -97,6 +97,21 @@ let autoSetupRunning = false;
 let lastSetupSummary = null;
 let reconnectAttempt = 0;
 let pairingRequestedInSession = false;
+const pendingAckWaiters = new Map();
+
+function waitForMessageAck(msgId, timeoutMs = 8000) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingAckWaiters.delete(msgId);
+      resolve(null);
+    }, timeoutMs);
+    pendingAckWaiters.set(msgId, (attrs) => {
+      clearTimeout(timer);
+      pendingAckWaiters.delete(msgId);
+      resolve(attrs);
+    });
+  });
+}
 
 async function runAutoSetupSafe(force = false) {
   if (!sock || connectionState !== 'open') {
@@ -144,6 +159,22 @@ async function startWhatsAppSocket() {
   });
 
   sock.ev.on('creds.update', saveCreds);
+
+  sock.ws.on('CB:ack,class:message', (node) => {
+    const attrs = node?.attrs || {};
+    const id = attrs.id;
+    if (attrs.error) {
+      logLine(
+        'WARNING',
+        'whatsapp.ack',
+        `ACK com erro do WhatsApp (id=${id || '?'}, from=${attrs.from || '?'}, error=${attrs.error}).`
+      );
+    }
+    if (id && pendingAckWaiters.has(id)) {
+      const resolver = pendingAckWaiters.get(id);
+      if (resolver) resolver(attrs);
+    }
+  });
 
   sock.ev.on('connection.update', async (update) => {
     const { connection, lastDisconnect, qr } = update;
@@ -329,11 +360,16 @@ const server = http.createServer(async (req, res) => {
         return;
       }
       const body = await readJsonBody(req);
-      const result = await publishToWhatsAppChannel(sock, cfg, {
-        category_key: body.category_key || 'hub',
-        text: body.text || '',
-        image_url: pathname === '/publish-text' ? '' : (body.image_url || '')
-      });
+      const result = await publishToWhatsAppChannel(
+        sock,
+        cfg,
+        {
+          category_key: body.category_key || 'hub',
+          text: body.text || '',
+          image_url: pathname === '/publish-text' ? '' : (body.image_url || '')
+        },
+        waitForMessageAck
+      );
       sendJson(res, result.ok ? 200 : 400, result);
       return;
     }

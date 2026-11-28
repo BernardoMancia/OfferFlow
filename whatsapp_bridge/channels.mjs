@@ -1,6 +1,14 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import https from 'node:https';
 import path from 'node:path';
+import {
+  WAProto,
+  encodeNewsletterMessage,
+  generateMessageIDV2
+} from '@whiskeysockets/baileys';
 import { executeWMexQuery } from '@whiskeysockets/baileys/lib/Socket/mex.js';
+import sharp from 'sharp';
 import { logLine } from './telemetry.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -376,7 +384,156 @@ export function resolveTargetChannelJid(cfg, categoryKey) {
   return state.channels[cleanKey] || state.channels.ofertas_bugs || state.channels.hub || null;
 }
 
-export async function publishToWhatsAppChannel(sock, cfg, payload) {
+function uploadRawNewsletterMedia(hostname, auth, sha256B64Url, buf, mediaKind = 'image') {
+  const endpoint = `/newsletter/newsletter-${mediaKind}`;
+  const url = `https://${hostname}${endpoint}/${sha256B64Url}?auth=${encodeURIComponent(auth)}&token=${sha256B64Url}`;
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': buf.length,
+          Origin: 'https://web.whatsapp.com'
+        },
+        timeout: 15000
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf-8');
+          resolve({ status: res.statusCode || 0, text });
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('timeout upload newsletter media'));
+    });
+    req.on('error', reject);
+    req.write(buf);
+    req.end();
+  });
+}
+
+async function prepareNewsletterJpeg(rawBuf) {
+  const mainImg = await sharp(rawBuf)
+    .rotate()
+    .flatten({ background: '#ffffff' })
+    .resize(1280, 1280, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 88, mozjpeg: true })
+    .toBuffer({ resolveWithObject: true });
+
+  let jpegThumbnail = undefined;
+  try {
+    jpegThumbnail = await sharp(mainImg.data)
+      .resize(96, 96, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 60 })
+      .toBuffer();
+  } catch {
+  }
+
+  return {
+    buffer: mainImg.data,
+    width: mainImg.info?.width || undefined,
+    height: mainImg.info?.height || undefined,
+    jpegThumbnail
+  };
+}
+
+async function sendNewsletterImageDirect(sock, jid, imgBuf, caption, waitForMessageAck) {
+  const prepared = await prepareNewsletterJpeg(imgBuf);
+  const sha256Buf = crypto.createHash('sha256').update(prepared.buffer).digest();
+  const sha256B64Url = sha256Buf
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+
+  let mediaConn = await sock.refreshMediaConn(false);
+  let uploadJson = null;
+  const hosts = Array.isArray(mediaConn?.hosts) ? mediaConn.hosts : [];
+  for (let attempt = 0; attempt < 2 && !uploadJson; attempt++) {
+    const activeHosts = attempt === 0 ? hosts : (mediaConn?.hosts || []);
+    for (const h of activeHosts) {
+      if (!h?.hostname) continue;
+      try {
+        const up = await uploadRawNewsletterMedia(
+          h.hostname,
+          mediaConn.auth,
+          sha256B64Url,
+          prepared.buffer,
+          'image'
+        );
+        if (up.status === 200 && up.text) {
+          const parsed = JSON.parse(up.text);
+          if (parsed && (parsed.url || parsed.direct_path)) {
+            uploadJson = parsed;
+            break;
+          }
+        }
+      } catch {
+      }
+    }
+    if (!uploadJson && attempt === 0) {
+      mediaConn = await sock.refreshMediaConn(true);
+    }
+  }
+
+  if (!uploadJson) {
+    throw new Error('Falha ao enviar imagem ao endpoint /newsletter/newsletter-image');
+  }
+
+  const msgId = generateMessageIDV2(sock.user?.id);
+  const imageMessage = {
+    url: uploadJson.url,
+    directPath: uploadJson.direct_path,
+    fileSha256: sha256Buf,
+    fileLength: prepared.buffer.length,
+    mimetype: 'image/jpeg',
+    caption
+  };
+  if (prepared.width) imageMessage.width = prepared.width;
+  if (prepared.height) imageMessage.height = prepared.height;
+  if (prepared.jpegThumbnail) imageMessage.jpegThumbnail = prepared.jpegThumbnail;
+
+  const protoMsg = WAProto.Message.create({ imageMessage });
+  const bytes = encodeNewsletterMessage(protoMsg);
+  const mediaId = uploadJson.handle || uploadJson.fbid || '';
+
+  const ackPromise = waitForMessageAck ? waitForMessageAck(msgId, 8000) : null;
+  await sock.sendNode({
+    tag: 'message',
+    attrs: {
+      to: jid,
+      id: msgId,
+      type: 'media',
+      ...(mediaId ? { media_id: String(mediaId) } : {})
+    },
+    content: [
+      {
+        tag: 'plaintext',
+        attrs: {
+          mediatype: 'image'
+        },
+        content: bytes
+      }
+    ]
+  });
+
+  const ack = ackPromise ? await ackPromise : null;
+  if (ack && ack.error) {
+    throw new Error(`Servidor WhatsApp rejeitou imagem do canal (ack error=${ack.error})`);
+  }
+
+  return {
+    message_id: msgId,
+    server_id: ack?.server_id || ''
+  };
+}
+
+export async function publishToWhatsAppChannel(sock, cfg, payload, waitForMessageAck = null) {
   const target = resolveTargetChannelJid(cfg, payload.category_key);
   if (!target || !target.jid) {
     return { ok: false, error: `Nenhum canal WhatsApp configurado para '${payload.category_key}'.` };
@@ -399,16 +556,25 @@ export async function publishToWhatsAppChannel(sock, cfg, payload) {
         const arrBuf = await resp.arrayBuffer();
         const imgBuf = Buffer.from(arrBuf);
         if (imgBuf.length > 512 && imgBuf.length < 10 * 1024 * 1024) {
-          const sent = await sock.sendMessage(target.jid, {
-            image: imgBuf,
-            caption: text
-          });
+          const sent = await sendNewsletterImageDirect(
+            sock,
+            target.jid,
+            imgBuf,
+            text,
+            waitForMessageAck
+          );
+          logLine(
+            'INFO',
+            'whatsapp.publish',
+            `Publicada com foto no canal [${target.category_key}] (server_id=${sent.server_id || 'ok'}, id=${sent.message_id}).`
+          );
           return {
             ok: true,
             jid: target.jid,
             category_key: target.category_key,
             has_photo: true,
-            message_id: sent?.key?.id || ''
+            message_id: sent.message_id,
+            server_id: sent.server_id
           };
         }
       }
@@ -417,12 +583,28 @@ export async function publishToWhatsAppChannel(sock, cfg, payload) {
     }
   }
 
-  const sent = await sock.sendMessage(target.jid, { text });
+  const msgId = generateMessageIDV2(sock.user?.id);
+  const ackPromise = waitForMessageAck ? waitForMessageAck(msgId, 8000) : null;
+  await sock.sendMessage(target.jid, { text }, { messageId: msgId });
+  const ack = ackPromise ? await ackPromise : null;
+  if (ack && ack.error) {
+    logLine('ERROR', 'whatsapp.publish', `Servidor WhatsApp rejeitou texto do canal (ack error=${ack.error}).`);
+    return {
+      ok: false,
+      error: `WhatsApp rejeitou publicação no canal (error=${ack.error}).`
+    };
+  }
+  logLine(
+    'INFO',
+    'whatsapp.publish',
+    `Publicada em texto no canal [${target.category_key}] (server_id=${ack?.server_id || 'ok'}, id=${msgId}).`
+  );
   return {
     ok: true,
     jid: target.jid,
     category_key: target.category_key,
     has_photo: false,
-    message_id: sent?.key?.id || ''
+    message_id: msgId,
+    server_id: ack?.server_id || ''
   };
 }
