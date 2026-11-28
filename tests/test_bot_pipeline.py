@@ -684,3 +684,39 @@ def test_clock_aligned_15min_and_black_friday_5min_schedule(tmp_path: Path) -> N
     assert should_publish_at_clock(datetime(2026, 11, 27, 14, 5), database=test_db) is False
     test_db.set_config("black_friday_mode", "auto")
     assert is_black_friday_active(bf_day, database=test_db) is True
+
+
+def test_linkbuilder_response_distinguishes_item_rejection_from_expired_cookie() -> None:
+    from affiliate.mercadolivre import parse_linkbuilder_response
+
+    short, kind = parse_linkbuilder_response(
+        200,
+        {"status": 200, "urls": [{"short_url": "https://meli.la/2TestOk"}]},
+    )
+    assert short == "https://meli.la/2TestOk"
+    assert kind == "ok"
+
+    short_rej, kind_rej = parse_linkbuilder_response(
+        200,
+        {
+            "status": 200,
+            "urls": [
+                {
+                    "origin_url": "https://www.mercadolivre.com.br/item/p/MLB123",
+                    "message": "The condition is unknown",
+                    "error_code": 1008,
+                    "status": 200,
+                }
+            ],
+            "total_items": 1,
+            "total_success": 0,
+        },
+    )
+    assert short_rej is None
+    assert kind_rej == "item_rejected"
+
+    assert parse_linkbuilder_response(401, {}) == (None, "auth_expired")
+    assert parse_linkbuilder_response(403, {}) == (None, "auth_expired")
+    assert parse_linkbuilder_response(200, None) == (None, "auth_expired")
+    assert parse_linkbuilder_response(502, None) == (None, "transient_error")
+    assert parse_linkbuilder_response(429, None) == (None, "transient_error")

@@ -17,6 +17,7 @@ async def convert_to_affiliate_url(
     client: Optional[httpx.AsyncClient] = None,
 ) -> str:
     from affiliate.mercadolivre import (
+        LinkbuilderItemRejectedError,
         build_fallback_affiliate_url,
         generate_short_link_via_cookie,
         is_monetized_ml_url,
@@ -33,9 +34,16 @@ async def convert_to_affiliate_url(
 
     is_default = cfg is settings
 
-    short_link = await generate_short_link_via_cookie(
-        clean_url, cfg=cfg, client=client
-    )
+    try:
+        short_link = await generate_short_link_via_cookie(
+            clean_url,
+            cfg=cfg,
+            client=client,
+            raise_on_item_rejected=True,
+        )
+    except LinkbuilderItemRejectedError:
+        return ""
+
     if short_link and is_monetized_ml_url(short_link):
         logger.info(f"Link curto oficial ML gerado: {short_link}")
         return short_link

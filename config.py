@@ -129,7 +129,7 @@ class Settings:
         default_factory=lambda: os.getenv("WEB_PUBLIC_URL", "").strip()
     )
     app_version: str = field(
-        default_factory=lambda: os.getenv("APP_VERSION", "2.4.0").strip()
+        default_factory=lambda: os.getenv("APP_VERSION", "2.4.1").strip()
     )
     app_timezone: str = field(
         default_factory=lambda: os.getenv("APP_TIMEZONE", "America/Sao_Paulo").strip() or "America/Sao_Paulo"

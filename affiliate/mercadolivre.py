@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from typing import Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse, urlunparse
 
 import httpx
@@ -17,6 +17,39 @@ logger = get_logger("affiliate.mercadolivre")
 ML_LINKBUILDER_API = (
     "https://www.mercadolivre.com.br/affiliate-program/api/v2/affiliates/linkbuilder/createLink"
 )
+
+
+class LinkbuilderItemRejectedError(Exception):
+    pass
+
+
+def parse_linkbuilder_response(
+    status_code: int,
+    payload: Any,
+) -> Tuple[Optional[str], str]:
+    if status_code in (401, 403):
+        return None, "auth_expired"
+    if status_code in (200, 201):
+        if not isinstance(payload, dict):
+            return None, "auth_expired"
+        root_short = payload.get("short_url")
+        if root_short and ("/sec/" in str(root_short) or "meli.la" in str(root_short)):
+            return str(root_short), "ok"
+        urls_list = payload.get("urls") or payload.get("links") or []
+        if isinstance(urls_list, list) and urls_list:
+            first = urls_list[0]
+            if isinstance(first, dict):
+                short = (
+                    first.get("short_url")
+                    or first.get("shortUrl")
+                    or first.get("url")
+                )
+                if short and ("/sec/" in str(short) or "meli.la" in str(short)):
+                    return str(short), "ok"
+                if first.get("error_code") is not None or first.get("message"):
+                    return None, "item_rejected"
+        return None, "transient_error"
+    return None, "transient_error"
 
 
 def _resolve_setting(
@@ -163,6 +196,7 @@ async def generate_short_link_via_cookie(
     clean_url: str,
     cfg: Settings = settings,
     client: Optional[httpx.AsyncClient] = None,
+    raise_on_item_rejected: bool = False,
 ) -> Optional[str]:
     is_default = cfg is settings
     cookie_val = _resolve_setting(None, cfg.ml_affiliate_cookie, "ml_affiliate_cookie", is_default)
@@ -197,35 +231,51 @@ async def generate_short_link_via_cookie(
     http_client = client or httpx.AsyncClient(timeout=10.0)
     try:
         resp = await http_client.post(ML_LINKBUILDER_API, json=payload, headers=headers)
+        parsed_body: Any = None
         if resp.status_code in (200, 201):
-            data = resp.json()
-            if isinstance(data, dict):
-                if "short_url" in data and data["short_url"]:
-                    db.set_config("ml_cookie_expired_pending", "0")
-                    return str(data["short_url"])
-                urls_list = data.get("urls") or data.get("links") or []
-                if isinstance(urls_list, list) and urls_list:
-                    first = urls_list[0]
-                    if isinstance(first, dict):
-                        short = (
-                            first.get("short_url")
-                            or first.get("shortUrl")
-                            or first.get("url")
-                        )
-                        if short and ("/sec/" in short or "meli.la" in short):
-                            db.set_config("ml_cookie_expired_pending", "0")
-                            return str(short)
+            try:
+                parsed_body = resp.json()
+            except Exception:
+                parsed_body = None
+
+        short_url, status_kind = parse_linkbuilder_response(resp.status_code, parsed_body)
+        if status_kind == "ok" and short_url:
+            db.set_config("ml_cookie_expired_pending", "0")
+            return short_url
+
+        if status_kind == "item_rejected":
+            db.set_config("ml_cookie_expired_pending", "0")
+            first_item = (
+                parsed_body.get("urls", [{}])[0]
+                if isinstance(parsed_body, dict) and isinstance(parsed_body.get("urls"), list) and parsed_body.get("urls")
+                else {}
+            )
+            err_code = first_item.get("error_code", "")
+            err_msg = first_item.get("message", "")
+            logger.info(
+                f"Linkbuilder ML recusou item inelegível/indisponível (code={err_code}, msg='{err_msg}'): {clean_url}"
+            )
+            if raise_on_item_rejected:
+                raise LinkbuilderItemRejectedError(f"code={err_code}: {err_msg}")
+            return None
+
+        if status_kind == "auth_expired":
+            logger.warning(
+                f"Linkbuilder API retornou autenticação expirada (HTTP {resp.status_code}). Ativando fallback matt_tool/matt_word."
+            )
+            db.set_config("ml_cookie_expired_pending", "1")
+            return None
 
         logger.warning(
-            f"Linkbuilder API retornou HTTP {resp.status_code}. Ativando fallback matt_tool/matt_word."
+            f"Linkbuilder API indisponível temporariamente (HTTP {resp.status_code}). Usando fallback matt_tool/matt_word sem invalidar cookie."
         )
-        db.set_config("ml_cookie_expired_pending", "1")
         return None
+    except LinkbuilderItemRejectedError:
+        raise
     except Exception as exc:
         logger.warning(
-            f"Falha silenciosa no Linkbuilder (/sec/): {exc}. Ativando fallback matt_tool/matt_word."
+            f"Falha temporária de rede no Linkbuilder: {exc}. Usando fallback matt_tool/matt_word sem invalidar cookie."
         )
-        db.set_config("ml_cookie_expired_pending", "1")
         return None
     finally:
         if owns_client:
@@ -240,6 +290,7 @@ def consume_ml_cookie_expired_alert() -> bool:
 
 
 __all__ = [
+    "LinkbuilderItemRejectedError",
     "ML_LINKBUILDER_API",
     "build_fallback_affiliate_url",
     "consume_ml_cookie_expired_alert",
@@ -248,4 +299,5 @@ __all__ = [
     "generate_short_link_via_cookie",
     "has_active_ml_affiliate",
     "is_monetized_ml_url",
+    "parse_linkbuilder_response",
 ]
