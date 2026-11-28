@@ -28,11 +28,22 @@ from classifier.topic_router import classify_offer_topic
 from config import Settings
 from database.db import DatabaseManager, build_title_signature
 from database.logger import get_logger
+from scrapers.adrenaline import (
+    parse_adrenaline_forum_html,
+    parse_adrenaline_thread_html,
+)
 from scrapers.base import parse_brl_price
 from scrapers.gatry import parse_gatry_html
+from scrapers.hardmob import (
+    is_hardmob_ml_title,
+    parse_hardmob_forum_html,
+    parse_hardmob_thread_html,
+)
 from scrapers.ml_offers import parse_ml_cards
+from scrapers.pechinchou import parse_pechinchou_html, parse_pechinchou_items
 from scrapers.pelando import parse_pelando_html
 from scrapers.promobit import parse_promobit_html
+from scrapers.promotop import parse_promotop_html
 from telegram_bot.formatter import (
     build_hub_directory_keyboard,
     build_offer_keyboard,
@@ -484,3 +495,144 @@ def test_whatsapp_formatter_channels_db_and_catalog(tmp_path: Path) -> None:
     assert catalog_keys == set(CHANNEL_CATALOG.keys())
     for ch in catalog_data["channels"]:
         assert (root_dir / "assets" / "channel_avatars" / ch["avatar_file"]).is_file()
+
+
+def test_expanded_ml_multi_category_scrapers_and_third_party_stripping() -> None:
+    from core.pipeline import _is_unresolved_third_party_ml_shortlink
+
+    pechinchou_items = parse_pechinchou_items(
+        [
+            {
+                "id": 1,
+                "status": "ACTIVE",
+                "title": "Lavadora Midea Wave Agitator 13kg Cor Branco",
+                "price": "1269.00",
+                "old_price": "1999.00",
+                "long_url": "https://meli.la/1kMoXU7",
+                "image": "https://assets.pechinchou.com.br/media/img/products/lavadora.jpg",
+                "coupons": ["MELIT94"],
+                "freight": "Frete Grátis Full",
+                "store": {"slug": "mercado-livre", "name": "Mercado Livre", "slug_url": "mercadolivre.com.br"},
+            },
+            {
+                "id": 2,
+                "status": "ACTIVE",
+                "title": "Echo Dot 5 Amazon",
+                "price": "249.00",
+                "long_url": "https://amzn.to/abc",
+                "store": {"slug": "amazon", "name": "Amazon", "slug_url": "amazon.com.br"},
+            },
+            {
+                "id": 3,
+                "status": "CLOSED",
+                "title": "TV Encerrada ML",
+                "price": "999.00",
+                "long_url": "https://meli.la/closed1",
+                "store": {"slug": "mercado-livre", "name": "Mercado Livre", "slug_url": "mercadolivre.com.br"},
+            },
+        ]
+    )
+    assert len(pechinchou_items) == 1
+    assert pechinchou_items[0].coupon == "MELIT94"
+    assert pechinchou_items[0].discount_pct == 37
+    assert pechinchou_items[0].is_full is True
+
+    pechinchou_html = (
+        '<script id="__NEXT_DATA__" type="application/json">'
+        '{"props":{"pageProps":{"products":{"results":[{"id":10,"status":"ACTIVE",'
+        '"title":"Furadeira Bosch GSB 18V","price":"499.00","old_price":"799.00",'
+        '"long_url":"https://meli.la/2testBosch","store":{"slug":"mercado-livre","name":"Mercado Livre"}}]}}}}</script>'
+    )
+    assert len(parse_pechinchou_html(pechinchou_html)) == 1
+
+    promotop_html = """
+    <article>
+      <a href="/loja/mercado-livre">Mercado Livre</a>
+      <h3><a href="/kit-3-shorts-academia">Kit 3 Shorts 2 Em 1 Para Academia</a></h3>
+      <span>BOMDEMAIS25</span>
+      <span>R$ 41,32</span>
+      <img src="/uploads/stores/logo-mercado-livre.webp" />
+      <img src="/api/img?src=%2Fuploads%2Fshorts-academia.jpg&amp;w=160" />
+      <a href="/ir/kit-3-shorts-academia">Pegar oferta</a>
+    </article>
+    <article>
+      <h3><a href="/cupom-ml">Cupom Mercado Livre</a></h3>
+      <span>R$ 0,00</span>
+      <a href="/ir/cupom-ml">Pegar oferta</a>
+    </article>
+    """
+    promotop_items = parse_promotop_html(promotop_html)
+    assert len(promotop_items) == 1
+    assert promotop_items[0].price == 41.32
+    assert promotop_items[0].coupon == "BOMDEMAIS25"
+    assert promotop_items[0].url == "https://promotop.net/ir/kit-3-shorts-academia"
+    assert promotop_items[0].image_url == "https://promotop.net/uploads/shorts-academia.jpg"
+
+    assert is_hardmob_ml_title("ML - Monitor Samsung Odyssey OLED G5 R$ 2.240") is True
+    assert is_hardmob_ml_title("[ML] Mouse Logitech Lift - R$ 133,80") is True
+    assert is_hardmob_ml_title("Amazon - Copo Térmico 380 mL Preto - R$ 111,92") is False
+
+    hm_forum_html = """
+    <a class="title" href="threads/843139-ML-Mouse-Logitech?s=abc123">[ML] Mouse Logitech Lift - R$ 133,80</a>
+    <a class="title" href="threads/802476-ML-Cupom">[MERCADO LIVRE] Cupom de R$ 30 e outros</a>
+    <a class="title" href="threads/842710-Amazon-Copo">Amazon - Copo 380 mL - R$ 111,92</a>
+    """
+    hm_threads = parse_hardmob_forum_html(hm_forum_html)
+    assert len(hm_threads) == 1
+    assert hm_threads[0]["url"] == "https://www.hardmob.com.br/threads/843139-ML-Mouse-Logitech"
+
+    hm_thread_html = """
+    <li class="postcontainer">
+      <blockquote class="postcontent">
+        <a href="https://www.mercadolivre.com.br/mouse-logitech-lift/p/MLB77290516?matt_word=hardmob&amp;matt_tool=40816799#matt_tool_id=40816799">Link</a>
+        cupom: SOHOJE15
+        <img src="https://i.postimg.cc/test/mouse.png" />
+      </blockquote>
+    </li>
+    """
+    hm_offer = parse_hardmob_thread_html("CORRREEEE [ML] Mouse Logitech Lift - R$ 133,80 no pix", hm_thread_html)
+    assert hm_offer is not None
+    assert hm_offer.title == "Mouse Logitech Lift"
+    assert hm_offer.price == 133.80
+    assert hm_offer.coupon == "SOHOJE15"
+    assert clean_store_url(hm_offer.url) == "https://www.mercadolivre.com.br/mouse-logitech-lift/p/MLB77290516"
+
+    ad_forum_html = """
+    <div class="structItem-title">
+      <a href="/threads/ml-galaxy-z-flip7.722018/">[ML] Samsung Galaxy Z Flip7 256GB - 3.599,10</a>
+    </div>
+    <div class="structItem-title">
+      <a href="/threads/kabum-rtx.722019/">[Kabum] RTX 4060 - 1.899,00</a>
+    </div>
+    """
+    ad_threads = parse_adrenaline_forum_html(ad_forum_html)
+    assert len(ad_threads) == 1
+    ad_thread_html = """
+    <article class="message">
+      <div class="bbWrapper">
+        <a href="https://www.mercadolivre.com.br/samsung-galaxy-z-flip7/p/MLB53044618?matt_tool=111">Comprar</a>
+      </div>
+    </article>
+    """
+    ad_offer = parse_adrenaline_thread_html(ad_threads[0]["title"], ad_thread_html)
+    assert ad_offer is not None
+    assert ad_offer.title == "Samsung Galaxy Z Flip7 256GB"
+    assert ad_offer.price == 3599.10
+    assert clean_store_url(ad_offer.url) == "https://www.mercadolivre.com.br/samsung-galaxy-z-flip7/p/MLB53044618"
+
+    promobit_mixed_html = (
+        '<script id="__NEXT_DATA__" type="application/json">'
+        '{"props":{"pageProps":{"offers":['
+        '{"offerId":101,"offerTitle":"Furadeira Makita","offerPrice":399.0,"storeDomain":"mercadolivre.com.br","storeName":"Mercado Livre"},'
+        '{"offerId":102,"offerTitle":"Echo Show Amazon","offerPrice":499.0,"storeDomain":"amazon.com.br","storeName":"Amazon"}'
+        ']}}}</script>'
+    )
+    assert len(parse_promobit_html(promobit_mixed_html, ml_only=True)) == 1
+    assert len(parse_promobit_html(promobit_mixed_html, ml_only=False)) == 2
+
+    assert is_aggregator_url("https://promotop.net/ir/item") is True
+    assert is_aggregator_url("https://pechinchou.com.br/lojas/mercado-livre") is True
+    assert is_aggregator_url("https://www.hardmob.com.br/threads/123") is True
+    assert _is_unresolved_third_party_ml_shortlink("https://www.mercadolivre.com.br/social/promotop") is True
+    assert _is_unresolved_third_party_ml_shortlink("https://meli.la/2HZPg8v") is True
+    assert _is_unresolved_third_party_ml_shortlink("https://www.mercadolivre.com.br/mouse/p/MLB77290516") is False

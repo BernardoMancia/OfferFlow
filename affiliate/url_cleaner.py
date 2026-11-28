@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html as html_lib
 import json
 import re
 from typing import Optional, Tuple
@@ -20,6 +21,10 @@ AGGREGATOR_DOMAINS = (
     "pelando.com.br",
     "dpl.pelando.com.br",
     "gatry.com",
+    "promotop.net",
+    "pechinchou.com.br",
+    "hardmob.com.br",
+    "adrenaline.com.br",
 )
 
 
@@ -333,6 +338,9 @@ async def unshorten_and_enrich_url(
                         body = resp2.text or ""
 
 
+        if response.status_code == 429:
+            return "", discovered_coupon, discovered_store
+
         if "promobit.com.br/Redirect/to" in final_url and body:
             m_js = re.search(r"l\s*=\s*['\"](https?://[^'\"]+)['\"]", body)
             if m_js:
@@ -343,22 +351,31 @@ async def unshorten_and_enrich_url(
                 final_url = str(response.url)
                 body = response.text or ""
 
-
         if (
             "/sec/" in final_url
             or "/social/" in final_url
             or "meli.la" in final_url
         ) and body:
             soup = BeautifulSoup(body, "lxml")
+            resolved_ml = None
             for a_el in soup.find_all("a", href=True):
-                href = str(a_el.get("href") or "")
+                href = html_lib.unescape(str(a_el.get("href") or "")).strip()
                 if (
                     "/p/MLB" in href
                     or "/up/MLBU" in href
                     or "produto.mercadolivre.com.br/MLB" in href
                 ):
-                    final_url = href
+                    resolved_ml = href
                     break
+            if not resolved_ml:
+                m_ml = re.search(
+                    r"https?://[^\s\"'<>\\]+(?:/p/MLB\d+|/up/MLBU\d+|produto\.mercadolivre\.com\.br/MLB-\d+)[^\s\"'<>\\]*",
+                    body,
+                )
+                if m_ml:
+                    resolved_ml = html_lib.unescape(m_ml.group(0))
+            if resolved_ml:
+                final_url = resolved_ml
 
         cleaned = clean_store_url(final_url)
         return cleaned, discovered_coupon, discovered_store

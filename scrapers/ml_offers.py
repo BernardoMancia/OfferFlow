@@ -14,10 +14,11 @@ logger = get_logger("scrapers.ml_offers")
 
 ML_OFFERS_URLS = [
     "https://www.mercadolivre.com.br/ofertas",
-    "https://www.mercadolivre.com.br/ofertas?promotion_type=LIGHTNING_DEAL",
+    "https://www.mercadolivre.com.br/supermercado/market/ofertas",
     "https://www.mercadolivre.com.br/supermercado/market/higiene-e-cuidados-pessoais",
     "https://www.mercadolivre.com.br/supermercado/market/bebes-e-criancas",
     "https://www.mercadolivre.com.br/supermercado/market/utilidades",
+    "https://www.mercadolivre.com.br/supermercado/market/limpeza",
     "https://www.mercadolivre.com.br/ofertas/supermercado",
 ]
 
@@ -339,9 +340,16 @@ async def scrape_single_product_url(
     clean_url = await unshorten_and_clean_url(raw_url)
     target_url = clean_url or raw_url
 
-    scraper = BaseScraper(timeout=15.0, max_retries=2)
+    scraper = BaseScraper(timeout=10.0, max_retries=1)
     html_text = await scraper.fetch_text(target_url)
     if not html_text:
+        return None
+    low_html = html_text.lower()
+    if (
+        "account-verification" in low_html
+        or "suspicious-traffic" in low_html
+        or "validatecaptcha" in low_html
+    ):
         return None
 
     soup = BeautifulSoup(html_text, "lxml")

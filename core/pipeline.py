@@ -22,6 +22,20 @@ from scrapers.ml_offers import enrich_offer_from_product_page
 logger = get_logger("core.pipeline")
 
 
+def _is_unresolved_third_party_ml_shortlink(url: str) -> bool:
+    low = (url or "").strip().lower()
+    return any(
+        tok in low
+        for tok in (
+            "/social/",
+            "/sec/",
+            "meli.la/",
+            "account-verification",
+            "suspicious-traffic",
+        )
+    )
+
+
 async def ingest_scraped_offers(
     offers: Sequence[ScrapedOffer],
     database: DatabaseManager = db,
@@ -31,19 +45,33 @@ async def ingest_scraped_offers(
         return 0
 
     enqueued_count = 0
+    promobit_rate_limited = False
+    ml_pdp_blocked = False
+    pdp_empty_streak = 0
+
     async with httpx.AsyncClient(follow_redirects=True, timeout=12.0) as client:
         for item in offers:
             if item.rating and 0 < float(item.rating) < settings.min_rating:
                 continue
 
+            if promobit_rate_limited and "promobit.com.br/redirect/to" in item.url.lower():
+                continue
+
             clean_url, discovered_coupon, _ = await unshorten_and_enrich_url(
                 item.url, client=client
             )
-            if not clean_url or is_aggregator_url(clean_url):
+            if not clean_url:
+                if "promobit.com.br/redirect/to" in item.url.lower():
+                    promobit_rate_limited = True
+                continue
+            if is_aggregator_url(clean_url):
                 continue
 
-            if settings.ml_only_mode and not is_mercadolivre_url(clean_url):
-                continue
+            if settings.ml_only_mode:
+                if not is_mercadolivre_url(clean_url):
+                    continue
+                if _is_unresolved_third_party_ml_shortlink(clean_url):
+                    continue
 
             effective_coupon = item.coupon or discovered_coupon
 
@@ -61,11 +89,22 @@ async def ingest_scraped_offers(
                 continue
 
             if (
-                not item.original_price
-                or not item.installments
-                or not item.seller_reputation
+                not ml_pdp_blocked
+                and (
+                    not item.original_price
+                    or not item.installments
+                    or not item.seller_reputation
+                )
             ):
+                had_before = (item.original_price, item.installments, item.seller_reputation, item.image_url)
                 await enrich_offer_from_product_page(item, clean_url)
+                had_after = (item.original_price, item.installments, item.seller_reputation, item.image_url)
+                if had_after == had_before:
+                    pdp_empty_streak += 1
+                    if pdp_empty_streak >= 3:
+                        ml_pdp_blocked = True
+                else:
+                    pdp_empty_streak = 0
                 if item.rating and 0 < float(item.rating) < settings.min_rating:
                     continue
 
@@ -125,7 +164,7 @@ async def ingest_scraped_offers(
             if queue_id is not None:
                 enqueued_count += 1
                 logger.info(
-                    f"[Fila #{queue_id}] Enfileirada em [{topic_key}]: "
+                    f"[Fila #{queue_id}] Enfileirada em [{topic_key}] ({item.source}): "
                     f"{item.title} | R$ {item.price:.2f} | Cond: {final_comp.normalized_condition}"
                 )
 

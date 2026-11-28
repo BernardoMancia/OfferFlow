@@ -60,6 +60,16 @@ class MercadoLivreCategoryHunter(BaseScraper):
             html_text = await self.fetch_text(url)
             if not html_text:
                 continue
+            low_html = html_text.lower()
+            if (
+                "account-verification" in low_html
+                or "suspicious-traffic" in low_html
+                or "validatecaptcha" in low_html
+            ):
+                logger.info(
+                    "[Frente B - Mais Vendidos ML] Página de verificação ML detectada; encerrando ciclo sem insistência."
+                )
+                break
 
             cards = parse_ml_cards(
                 html_text,

@@ -30,6 +30,10 @@ class QueueRepoMixin:
                           affiliate_url LIKE '%promobit.com.br%'
                           OR affiliate_url LIKE '%pelando.com.br%'
                           OR affiliate_url LIKE '%gatry.com%'
+                          OR affiliate_url LIKE '%promotop.net%'
+                          OR affiliate_url LIKE '%pechinchou.com.br%'
+                          OR affiliate_url LIKE '%hardmob.com.br%'
+                          OR affiliate_url LIKE '%adrenaline.com.br%'
                           OR store != 'Mercado Livre'
                       )
                     """

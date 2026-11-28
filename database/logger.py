@@ -4,6 +4,7 @@ import logging
 import sqlite3
 import sys
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -15,6 +16,7 @@ class SQLiteDashboardLogHandler(logging.Handler):
     def __init__(self, db_path: Optional[Path] = None) -> None:
         super().__init__()
         self._lock = threading.Lock()
+        self._conn: Optional[sqlite3.Connection] = None
         self.db_path = self._prepare_db_path(db_path or settings.log_db_path)
         self._init_schema()
 
@@ -27,32 +29,49 @@ class SQLiteDashboardLogHandler(logging.Handler):
             fallback.parent.mkdir(parents=True, exist_ok=True)
             return fallback
 
+    def _get_connection(self) -> sqlite3.Connection:
+        if self._conn is None:
+            conn = sqlite3.connect(
+                str(self.db_path),
+                timeout=20.0,
+                check_same_thread=False,
+            )
+            conn.execute("PRAGMA busy_timeout=10000;")
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=NORMAL;")
+            self._conn = conn
+        return self._conn
+
+    def _reset_connection(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+
     def _init_schema(self) -> None:
         with self._lock:
-            conn = sqlite3.connect(str(self.db_path), timeout=10)
-            try:
-                conn.execute("PRAGMA journal_mode=WAL;")
-                conn.execute(
-                    """
-                    CREATE TABLE IF NOT EXISTS logs (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        timestamp TEXT NOT NULL,
-                        level TEXT NOT NULL,
-                        source TEXT NOT NULL,
-                        message TEXT NOT NULL,
-                        raw_line TEXT NOT NULL
-                    )
-                    """
+            conn = self._get_connection()
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS logs (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    level TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    message TEXT NOT NULL,
+                    raw_line TEXT NOT NULL
                 )
-                conn.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs(timestamp);"
-                )
-                conn.execute(
-                    "CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level);"
-                )
-                conn.commit()
-            finally:
-                conn.close()
+                """
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs(timestamp);"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level);"
+            )
+            conn.commit()
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -68,20 +87,31 @@ class SQLiteDashboardLogHandler(logging.Handler):
             raw_line = f"[{ts}] [{level}] [{source}] {message}"
 
             with self._lock:
-                conn = sqlite3.connect(str(self.db_path), timeout=10)
-                try:
-                    conn.execute(
-                        """
-                        INSERT INTO logs (timestamp, level, source, message, raw_line)
-                        VALUES (?, ?, ?, ?, ?)
-                        """,
-                        (ts, level, source, message, raw_line),
-                    )
-                    conn.commit()
-                finally:
-                    conn.close()
+                for attempt in range(4):
+                    try:
+                        conn = self._get_connection()
+                        conn.execute(
+                            """
+                            INSERT INTO logs (timestamp, level, source, message, raw_line)
+                            VALUES (?, ?, ?, ?, ?)
+                            """,
+                            (ts, level, source, message, raw_line),
+                        )
+                        conn.commit()
+                        return
+                    except sqlite3.OperationalError:
+                        self._reset_connection()
+                        if attempt < 3:
+                            time.sleep(0.05 * (attempt + 1))
+                        else:
+                            return
         except Exception:
             self.handleError(record)
+
+    def close(self) -> None:
+        with self._lock:
+            self._reset_connection()
+        super().close()
 
 
 _SQLITE_HANDLER: Optional[SQLiteDashboardLogHandler] = None

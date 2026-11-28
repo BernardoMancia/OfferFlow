@@ -1,22 +1,59 @@
 from __future__ import annotations
 
+import asyncio
 import json
-import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
+
+import httpx
 from bs4 import BeautifulSoup
 
+from config import settings
 from database.logger import get_logger
 from scrapers.base import BaseScraper, ScrapedOffer, parse_brl_price
 
 logger = get_logger("scrapers.promobit")
 
 PROMOBIT_URLS = [
-    "https://www.promobit.com.br/",
     "https://www.promobit.com.br/promocoes/recentes/",
+    "https://www.promobit.com.br/promocoes/smartphones-tablets-e-telefones/",
     "https://www.promobit.com.br/promocoes/informatica/",
+    "https://www.promobit.com.br/promocoes/eletronicos-audio-e-video/",
     "https://www.promobit.com.br/promocoes/games/",
+    "https://www.promobit.com.br/promocoes/brinquedos-e-hobbies/",
+    "https://www.promobit.com.br/promocoes/livros-ebooks-e-ereaders/",
     "https://www.promobit.com.br/promocoes/eletrodomesticos/",
+    "https://www.promobit.com.br/promocoes/eletroportateis/",
+    "https://www.promobit.com.br/promocoes/casa-e-construcao/",
+    "https://www.promobit.com.br/promocoes/ferramentas-e-jardim/",
+    "https://www.promobit.com.br/promocoes/moda-e-calcados-masculinos/",
+    "https://www.promobit.com.br/promocoes/moda-e-calcados-femininos/",
+    "https://www.promobit.com.br/promocoes/relogios-e-joias/",
+    "https://www.promobit.com.br/promocoes/perfumes-e-beleza/",
+    "https://www.promobit.com.br/promocoes/esporte-e-lazer/",
+    "https://www.promobit.com.br/promocoes/petshop/",
+    "https://www.promobit.com.br/promocoes/bebes-e-criancas/",
 ]
+
+_PROMOBIT_CURSOR = 0
+
+
+def _is_promobit_ml_item(item: Dict[str, Any]) -> bool:
+    store_domain = str(
+        item.get("storeDomain") or item.get("store_domain") or ""
+    ).strip().lower()
+    store_name = str(
+        item.get("storeName")
+        or item.get("store_name")
+        or item.get("store")
+        or ""
+    ).strip().lower()
+    if "mercadolivre" in store_domain or "mercadolibre" in store_domain:
+        return True
+    if "mercado livre" in store_name or "mercadolivre" in store_name:
+        return True
+    if not store_domain and not store_name:
+        return True
+    return False
 
 
 def _extract_promobit_offers_from_json(
@@ -42,7 +79,11 @@ def _extract_promobit_offers_from_json(
             _extract_promobit_offers_from_json(item, collected)
 
 
-def parse_promobit_html(html_content: str) -> List[ScrapedOffer]:
+def parse_promobit_html(
+    html_content: str,
+    ml_only: Optional[bool] = None,
+) -> List[ScrapedOffer]:
+    enforce_ml = settings.ml_only_mode if ml_only is None else ml_only
     soup = BeautifulSoup(html_content, "lxml")
     offers: List[ScrapedOffer] = []
     seen: set[str] = set()
@@ -55,11 +96,12 @@ def parse_promobit_html(html_content: str) -> List[ScrapedOffer]:
             _extract_promobit_offers_from_json(data, raw_items)
 
             for item in raw_items:
-
                 if item.get("offerPriceType") == "STARTING_AT":
                     continue
                 status_name = str(item.get("offerStatusName") or "").upper()
                 if "EXPIRED" in status_name or "INACTIVE" in status_name:
+                    continue
+                if enforce_ml and not _is_promobit_ml_item(item):
                     continue
 
                 title = str(
@@ -159,19 +201,46 @@ def parse_promobit_html(html_content: str) -> List[ScrapedOffer]:
 
 
 class PromobitScraper(BaseScraper):
+    def __init__(
+        self,
+        urls_per_cycle: int = 6,
+        timeout: float = 15.0,
+        max_retries: int = 2,
+    ) -> None:
+        super().__init__(timeout=timeout, max_retries=max_retries)
+        self.urls_per_cycle = max(1, urls_per_cycle)
+
+    def _next_urls_batch(self) -> List[str]:
+        global _PROMOBIT_CURSOR
+        total = len(PROMOBIT_URLS)
+        if total <= self.urls_per_cycle:
+            return list(PROMOBIT_URLS)
+        batch = [
+            PROMOBIT_URLS[(_PROMOBIT_CURSOR + i) % total]
+            for i in range(self.urls_per_cycle)
+        ]
+        _PROMOBIT_CURSOR = (_PROMOBIT_CURSOR + self.urls_per_cycle) % total
+        return batch
+
     async def fetch_offers(self) -> List[ScrapedOffer]:
         all_offers: List[ScrapedOffer] = []
         seen_urls: set[str] = set()
-        for url in PROMOBIT_URLS:
-            html_text = await self.fetch_text(url)
-            if html_text:
-                offers = parse_promobit_html(html_text)
+        batch = self._next_urls_batch()
+        async with httpx.AsyncClient(follow_redirects=True, timeout=self.timeout) as client:
+            for url in batch:
+                html_text = await self.fetch_text(url, client=client)
+                if not html_text:
+                    continue
+                offers = parse_promobit_html(html_text, ml_only=settings.ml_only_mode)
                 for item in offers:
                     if item.url not in seen_urls:
                         seen_urls.add(item.url)
                         all_offers.append(item)
+                await asyncio.sleep(0.25)
         if all_offers:
-            logger.info(f"[Promobit] {len(all_offers)} ofertas únicas coletadas.")
+            logger.info(
+                f"[Promobit] {len(all_offers)} ofertas Mercado Livre únicas coletadas ({len(batch)} rotas)."
+            )
         else:
-            logger.info("[Promobit] Nenhuma oferta coletada neste ciclo.")
+            logger.info("[Promobit] Nenhuma oferta Mercado Livre coletada neste ciclo.")
         return all_offers

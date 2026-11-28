@@ -140,6 +140,11 @@ class BaseScraper:
                     resp = await http_client.get(url, headers=req_headers)
                     if resp.status_code == 200 and resp.text:
                         return resp.text
+                    if resp.status_code in (403, 429):
+                        logger.debug(
+                            f"HTTP {resp.status_code} ao buscar {url} (interrompendo tentativas)"
+                        )
+                        return None
                     logger.warning(
                         f"[{attempt}/{self.max_retries}] HTTP {resp.status_code} ao buscar {url}"
                     )

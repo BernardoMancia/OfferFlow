@@ -206,12 +206,13 @@ class PelandoScraper(BaseScraper):
         seen_urls: set[str] = set()
         for url in PELANDO_URLS:
             html_text = await self.fetch_text(url)
-            if html_text:
-                offers = parse_pelando_html(html_text)
-                for item in offers:
-                    if item.url not in seen_urls:
-                        seen_urls.add(item.url)
-                        all_offers.append(item)
+            if not html_text:
+                break
+            offers = parse_pelando_html(html_text)
+            for item in offers:
+                if item.url not in seen_urls:
+                    seen_urls.add(item.url)
+                    all_offers.append(item)
         if all_offers:
             logger.info(f"[Pelando] {len(all_offers)} ofertas únicas coletadas.")
         else:

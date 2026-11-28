@@ -11,12 +11,16 @@ from core.pipeline import ingest_scraped_offers
 from core.telemetry import send_heartbeat, write_app_manifest
 from database.db import db
 from database.logger import get_logger
+from scrapers.adrenaline import AdrenalineScraper
 from scrapers.base import ScrapedOffer
 from scrapers.gatry import GatryScraper
+from scrapers.hardmob import HardmobScraper
 from scrapers.ml_category_hunter import MercadoLivreCategoryHunter
 from scrapers.ml_offers import MercadoLivreOffersScraper
+from scrapers.pechinchou import PechinchouScraper
 from scrapers.pelando import PelandoScraper
 from scrapers.promobit import PromobitScraper
+from scrapers.promotop import PromotopScraper
 from telegram_bot.channel_manager import configure_bot_profile
 from telegram_bot.publisher import (
     check_and_mark_expired_offers,
@@ -32,14 +36,24 @@ logger = get_logger("core.scheduler")
 
 
 async def job_scrape_aggregators() -> int:
-    logger.info("Iniciando ciclo Frente C (Agregadores filtrados 100% Mercado Livre)...")
-    pelando = PelandoScraper()
+    logger.info(
+        "Iniciando ciclo Frente C (Pechinchou, Promotop, HardMOB, Adrenaline, Promobit, Pelando, Gatry — 100% ML)..."
+    )
+    pechinchou = PechinchouScraper()
+    promotop = PromotopScraper()
+    hardmob = HardmobScraper()
+    adrenaline = AdrenalineScraper()
     promobit = PromobitScraper()
+    pelando = PelandoScraper()
     gatry = GatryScraper()
 
     results = await asyncio.gather(
-        pelando.fetch_offers(),
+        pechinchou.fetch_offers(),
+        promotop.fetch_offers(),
+        hardmob.fetch_offers(),
+        adrenaline.fetch_offers(),
         promobit.fetch_offers(),
+        pelando.fetch_offers(),
         gatry.fetch_offers(),
         return_exceptions=True,
     )
@@ -204,6 +218,7 @@ async def post_init(application: Application) -> None:
                         "Aguardando vinculação dos novos canais da Comunidade OfferFlow (use /vincular hub e /vincular <categoria>)."
                     )
             await job_scrape_ml_offers()
+            await job_scrape_aggregators()
             await process_next_queued_offer(application.bot, db)
         except Exception as exc:
             logger.error(f"Erro no ciclo inicial de aquecimento: {exc}")
