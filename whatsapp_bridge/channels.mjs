@@ -124,7 +124,6 @@ function formatHubDirectoryWhatsApp(catalogChannels, stateChannels, channelMode)
       '',
       '✅ *Apenas produtos Novos ou Recondicionados*',
       '🏅 *Apenas vendedores reputação Verde ou Amarela*',
-      '⚡ *Links oficiais encurtados Mercado Livre (meli.la)*',
       '',
       '🔔 _Ative o sininho no topo deste canal para receber as quedas de preço e bugs na hora!_'
     ].join('\n');
