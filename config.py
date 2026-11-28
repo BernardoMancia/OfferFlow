@@ -129,7 +129,7 @@ class Settings:
         default_factory=lambda: os.getenv("WEB_PUBLIC_URL", "").strip()
     )
     app_version: str = field(
-        default_factory=lambda: os.getenv("APP_VERSION", "2.3.0").strip()
+        default_factory=lambda: os.getenv("APP_VERSION", "2.3.1").strip()
     )
     app_runtime: str = field(
         default_factory=lambda: os.getenv("APP_RUNTIME", "local").strip()

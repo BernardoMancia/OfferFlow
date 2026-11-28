@@ -18,7 +18,6 @@ ML_OFFERS_URLS = [
     "https://www.mercadolivre.com.br/supermercado/market/higiene-e-cuidados-pessoais",
     "https://www.mercadolivre.com.br/supermercado/market/bebes-e-criancas",
     "https://www.mercadolivre.com.br/supermercado/market/utilidades",
-    "https://www.mercadolivre.com.br/supermercado/market/limpeza",
     "https://www.mercadolivre.com.br/ofertas/supermercado",
 ]
 

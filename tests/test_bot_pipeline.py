@@ -177,6 +177,7 @@ def test_ml_affiliate_official_compliance_and_8_channels() -> None:
         "Barra de Chocolate Importado Milka Oreo 300g",
         "Whisky Escocês 12 Anos Chivas Regal 1L",
         "Café em Grãos Italiano Illy 250g",
+        "Café em Cápsula NESCAFÉ DOLCE GUSTO Mochaccino Canela 10 Cápsulas",
         "Azeite de Oliva Extra Virgem 500ml",
         "Fórmula Infantil Aptamil Premium 800g",
         "Whey Protein Concentrado 900g",
