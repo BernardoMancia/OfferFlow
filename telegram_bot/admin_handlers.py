@@ -799,3 +799,142 @@ async def cmd_forcar_busca(
         f"📥 <b>Total adicionado na fila:</b> <b>{total}</b>",
         parse_mode=ParseMode.HTML,
     )
+
+
+async def cmd_whatsapp(
+    update: Update, context: ContextTypes.DEFAULT_TYPE
+) -> None:
+    if not await _check_command_admin(update, context):
+        return
+    message = update.effective_message
+    if not message:
+        return
+
+    import base64
+    from whatsapp_bot.client import whatsapp_client
+
+    args = [a.strip() for a in (context.args or []) if a.strip()]
+    subcmd = args[0].lower() if args else "status"
+
+    if subcmd in ("parear", "pair") and len(args) >= 2:
+        phone = args[1]
+        await message.reply_text(
+            "📲 <b>Solicitando código de pareamento de 8 dígitos ao WhatsApp...</b>",
+            parse_mode=ParseMode.HTML,
+        )
+        res = await whatsapp_client.request_pairing_code(phone)
+        if res.get("already_connected"):
+            await message.reply_text("✅ <b>WhatsApp já está conectado!</b>", parse_mode=ParseMode.HTML)
+            return
+        if res.get("ok") and res.get("pairing_code"):
+            code = html.escape(str(res["pairing_code"]))
+            await message.reply_text(
+                f"🔑 <b>Código de Pareamento WhatsApp:</b> <code>{code}</code>\n\n"
+                "📱 No celular: <i>WhatsApp → Aparelhos conectados → Conectar aparelho → Conectar com número de telefone</i> e digite o código acima.\n"
+                "⚡ Assim que conectar, os canais serão criados e configurados <b>automaticamente</b>!",
+                parse_mode=ParseMode.HTML,
+            )
+        else:
+            err = html.escape(str(res.get("error") or "Falha desconhecida"))
+            await message.reply_text(f"❌ <b>Erro no pareamento:</b> {err}", parse_mode=ParseMode.HTML)
+        return
+
+    if subcmd in ("configurar", "setup", "sincronizar"):
+        force = len(args) >= 2 and args[1].lower() in ("forcar", "force", "tudo")
+        await message.reply_text(
+            "⚙️ <b>Executando auto-configuração dos Canais do WhatsApp (nomes, descrições, fotos 3D e diretório Hub)...</b>",
+            parse_mode=ParseMode.HTML,
+        )
+        res = await whatsapp_client.trigger_auto_setup(force=force)
+        if not res.get("ok"):
+            err = html.escape(str(res.get("error") or "Bridge indisponível"))
+            await message.reply_text(f"❌ <b>Falha na auto-configuração:</b> {err}", parse_mode=ParseMode.HTML)
+            return
+
+        await whatsapp_client.sync_channels_to_db(db)
+        summary = res.get("summary") or {}
+        channels_map = res.get("channels") or {}
+        lines = [
+            "✅ <b>Auto-Configuração WhatsApp Concluída!</b>",
+            f"• Criados: <b>{len(summary.get('created') or [])}</b> | Atualizados: <b>{len(summary.get('updated') or [])}</b> | Prontos: <b>{len(summary.get('skipped') or [])}</b> | Erros: <b>{len(summary.get('errors') or [])}</b>",
+            "",
+        ]
+        for key, item in channels_map.items():
+            title = html.escape(str(item.get("title") or key))
+            link = html.escape(str(item.get("invite_url") or "sem link"))
+            lines.append(f"📢 <b>{title}</b>\n   ↳ {link}")
+        await message.reply_text(
+            "\n".join(lines),
+            parse_mode=ParseMode.HTML,
+            disable_web_page_preview=True,
+        )
+        return
+
+    status = await whatsapp_client.get_status()
+    if not status or not status.get("ok"):
+        await message.reply_text(
+            "⚠️ <b>Bridge WhatsApp não detectado em </b><code>"
+            f"{html.escape(settings.whatsapp_bridge_url)}</code>.\n\n"
+            "• Ative <code>WHATSAPP_ENABLED=true</code> no <code>.env</code> e inicie o processo <code>whatsapp_bridge/index.mjs</code>.",
+            parse_mode=ParseMode.HTML,
+        )
+        return
+
+    await whatsapp_client.sync_channels_to_db(db)
+    connected = bool(status.get("connected"))
+    wa_state = html.escape(str(status.get("state") or "desconhecido"))
+    mode = html.escape(str(status.get("mode") or "multi_channel"))
+    channels_map = status.get("channels") or {}
+
+    lines = [
+        f"💬 <b>STATUS WHATSAPP CANAIS • {BOT_BRAND_NAME.upper()}</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"🔌 <b>Conexão:</b> {'🟢 CONECTADO' if connected else f'🟡 {wa_state.upper()}'}",
+        f"🧭 <b>Modo:</b> <code>{mode}</code> | <b>Auto-Setup ao iniciar:</b> {'✅ ATIVO' if status.get('auto_setup') else '⏸️ MANUAL'}",
+        f"📢 <b>Canais Configurados:</b> <b>{len(channels_map)}</b>",
+        "",
+    ]
+
+    if channels_map:
+        for key, item in channels_map.items():
+            title = html.escape(str(item.get("title") or key))
+            inv = html.escape(str(item.get("invite_url") or item.get("jid") or ""))
+            pic_badge = "🖼️" if item.get("photo_applied") else "⬜"
+            lines.append(f"✅ {pic_badge} <b>{title}</b>\n   ↳ {inv}")
+        lines.append("")
+
+    if status.get("pairing_code") and not connected:
+        lines.append(f"🔑 <b>Código de Pareamento ativo:</b> <code>{html.escape(str(status['pairing_code']))}</code>")
+        lines.append("")
+
+    lines.extend(
+        [
+            "🛠️ <b>Comandos disponíveis:</b>",
+            "• <code>/whatsapp</code> — Ver status, canais ou receber QR Code",
+            "• <code>/whatsapp parear 5511999999999</code> — Gerar código de 8 dígitos",
+            "• <code>/whatsapp configurar</code> — Criar/atualizar canais ausentes",
+            "• <code>/whatsapp configurar forcar</code> — Reaplicar nomes, bios e fotos 3D em todos",
+        ]
+    )
+
+    qr_b64 = str(status.get("qr_png_base64") or "")
+    if not connected and qr_b64:
+        try:
+            qr_bytes = base64.b64decode(qr_b64)
+            await message.reply_photo(
+                photo=qr_bytes,
+                caption=(
+                    "📲 <b>Escaneie este QR Code no WhatsApp</b> "
+                    "(<i>Aparelhos conectados → Conectar aparelho</i>).\n"
+                    "⚡ Assim que conectar, o OfferFlow <b>cria e configura todos os canais automaticamente</b>!"
+                ),
+                parse_mode=ParseMode.HTML,
+            )
+        except Exception:
+            pass
+
+    await message.reply_text(
+        "\n".join(lines),
+        parse_mode=ParseMode.HTML,
+        disable_web_page_preview=True,
+    )

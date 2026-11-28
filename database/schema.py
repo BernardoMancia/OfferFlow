@@ -35,6 +35,16 @@ class SchemaMixin:
                         updated_at TEXT NOT NULL
                     );
 
+                    CREATE TABLE IF NOT EXISTS whatsapp_channels (
+                        category_key TEXT PRIMARY KEY,
+                        channel_name TEXT NOT NULL,
+                        jid TEXT,
+                        invite_url TEXT,
+                        photo_applied INTEGER DEFAULT 0,
+                        welcomed INTEGER DEFAULT 0,
+                        updated_at TEXT NOT NULL
+                    );
+
                     CREATE TABLE IF NOT EXISTS posted_offers (
                         offer_key TEXT PRIMARY KEY,
                         title TEXT NOT NULL,
@@ -199,6 +209,17 @@ class SchemaMixin:
                             channel_description = excluded.channel_description
                         """,
                         (cat_key, spec["title"], spec["description"], now),
+                    )
+                    conn.execute(
+                        """
+                        INSERT INTO whatsapp_channels (
+                            category_key, channel_name, jid, updated_at
+                        )
+                        VALUES (?, ?, NULL, ?)
+                        ON CONFLICT(category_key) DO UPDATE SET
+                            channel_name = excluded.channel_name
+                        """,
+                        (cat_key, spec["title"], now),
                     )
 
                 if settings.telegram_hub_channel_id:

@@ -27,3 +27,6 @@ __pycache__/
 .idea/
 .vscode/
 HISTORICO_VERSOES_E_BACKUPS.md
+whatsapp_bridge/node_modules/
+whatsapp_bridge/auth_info/
+whatsapp_bridge/package-lock.json

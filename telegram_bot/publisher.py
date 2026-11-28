@@ -24,6 +24,7 @@ from telegram_bot.setup_topics import (
     ensure_forum_topics,
     recreate_single_topic,
 )
+from whatsapp_bot.client import whatsapp_client
 
 logger = get_logger("telegram.publisher")
 
@@ -138,6 +139,10 @@ async def publish_offer(
         bot, topic_key, database
     )
     if not target_chat_id:
+        if settings.whatsapp_enabled:
+            wa_ok = await whatsapp_client.publish_offer(offer, database=database)
+            if wa_ok:
+                return True
         logger.warning(
             f"Nenhum canal vinculado para [{topic_key}]. Use /vincular {topic_key} dentro do canal no Telegram."
         )
@@ -228,6 +233,8 @@ async def publish_offer(
             sent_thread_id=thread_id,
             database=database,
         )
+        if settings.whatsapp_enabled:
+            await whatsapp_client.publish_offer(offer_payload, database=database)
         return True
 
     except BadRequest as exc:
@@ -251,6 +258,8 @@ async def publish_offer(
             )
             try:
                 await _send(target_chat_id, thread_id, use_photo=False)
+                if settings.whatsapp_enabled:
+                    await whatsapp_client.publish_offer(offer_payload, database=database)
                 return True
             except TelegramError as retry_exc:
                 logger.error(f"Erro ao enviar oferta como texto: {retry_exc}")
@@ -360,6 +369,8 @@ async def publish_daily_top5_summary(
     try:
         await bot.send_message(**kwargs)
         logger.info(f"Resumo Diário Top 5 publicado em chat_id={dest_chat_id} ({len(top_offers)} ofertas).")
+        if settings.whatsapp_enabled:
+            await whatsapp_client.publish_top5(top_offers)
         return True
     except TelegramError as exc:
         logger.error(f"Falha ao publicar Resumo Diário Top 5: {exc}")

@@ -45,6 +45,7 @@ from telegram_bot.admin_handlers import (
     cmd_status,
     cmd_testar_oferta,
     cmd_vincular,
+    cmd_whatsapp,
 )
 from telegram_bot.callbacks import (
     _build_draft_preview_keyboard,
@@ -139,6 +140,7 @@ def main() -> None:
     app.add_handler(CommandHandler(["resumo", "top5"], cmd_resumo))
     app.add_handler(CommandHandler(["testar_oferta", "teste"], cmd_testar_oferta))
     app.add_handler(CommandHandler(["forcar_busca", "buscar"], cmd_forcar_busca))
+    app.add_handler(CommandHandler(["whatsapp", "wa"], cmd_whatsapp))
     app.add_handler(CallbackQueryHandler(handle_admin_callback))
 
     app.add_handler(

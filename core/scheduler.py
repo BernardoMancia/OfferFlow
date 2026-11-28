@@ -26,6 +26,7 @@ from telegram_bot.publisher import (
 )
 from telegram_bot.setup_topics import ensure_forum_topics, lock_group_for_non_admins
 from web.server import start_showcase_web_server
+from whatsapp_bot.client import ensure_local_bridge_running, whatsapp_client
 
 logger = get_logger("core.scheduler")
 
@@ -159,6 +160,18 @@ async def post_init(application: Application) -> None:
         max_instances=1,
         coalesce=True,
     )
+
+    if settings.whatsapp_enabled:
+        await ensure_local_bridge_running(settings)
+        scheduler.add_job(
+            whatsapp_client.sync_channels_to_db,
+            "interval",
+            minutes=5,
+            args=[db],
+            id="whatsapp_channels_sync",
+            max_instances=1,
+            coalesce=True,
+        )
 
     scheduler.start()
     application.bot_data["scheduler"] = scheduler

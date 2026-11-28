@@ -93,6 +93,7 @@ async def configure_bot_profile(bot: Bot) -> None:
         BotCommand("guia_configuracao", "[Admin] Guia rápido de configuração"),
         BotCommand("configurar_afiliado", "[Admin] Extrair afiliado ML de um link seu"),
         BotCommand("pasta", "[Admin] Definir link da Pasta de Canais do Telegram"),
+        BotCommand("whatsapp", "[Admin] Status, QR/Pareamento e auto-setup dos Canais WhatsApp"),
         BotCommand("relatorio", "[Admin] Relatório operacional das últimas 24h"),
     ]
     try:

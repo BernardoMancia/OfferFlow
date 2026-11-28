@@ -158,6 +158,21 @@ class Settings:
     central_app_token: str = field(
         default_factory=lambda: os.getenv("CENTRAL_APP_TOKEN", "").strip()
     )
+    whatsapp_enabled: bool = field(
+        default_factory=lambda: _parse_bool(os.getenv("WHATSAPP_ENABLED", "false"), False)
+    )
+    whatsapp_bridge_url: str = field(
+        default_factory=lambda: os.getenv("WHATSAPP_BRIDGE_URL", "http://127.0.0.1:8101").strip()
+    )
+    whatsapp_bridge_secret: str = field(
+        default_factory=lambda: os.getenv("WHATSAPP_BRIDGE_SECRET", "").strip()
+    )
+    whatsapp_channel_mode: str = field(
+        default_factory=lambda: os.getenv("WHATSAPP_CHANNEL_MODE", "multi_channel").strip().lower()
+    )
+    whatsapp_auto_spawn: bool = field(
+        default_factory=lambda: _parse_bool(os.getenv("WHATSAPP_AUTO_SPAWN", "false"), False)
+    )
     aggregator_interval_min: int = field(
         default_factory=lambda: int(os.getenv("AGGREGATOR_INTERVAL_MIN", "3"))
     )

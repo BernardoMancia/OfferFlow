@@ -1,0 +1,77 @@
+{
+  "brand_name": "OfferFlow",
+  "channels": [
+    {
+      "key": "hub",
+      "title": "⚡ Comunidade OfferFlow • Ofertas ML",
+      "short_name": "Comunidade OfferFlow",
+      "emoji": "⚡",
+      "avatar_file": "hub.jpg",
+      "description": "⚡ Comunidade Oficial OfferFlow — Curadoria 100% Mercado Livre com produtos novos/recondicionados, vendedores reputação Verde/Amarela e acesso rápido aos nossos 8 canais de categorias."
+    },
+    {
+      "key": "ofertas_bugs",
+      "title": "OfferFlow • 🔥 Ofertas Relâmpago & Bugs",
+      "short_name": "Ofertas Relâmpago & Bugs",
+      "emoji": "🔥",
+      "avatar_file": "ofertas_bugs.jpg",
+      "description": "🔥 Super descontos, Ofertas Relâmpago, cupons imperdíveis e quedas históricas no Mercado Livre. Parte da Comunidade OfferFlow."
+    },
+    {
+      "key": "tech_celulares",
+      "title": "OfferFlow • 💻 Tech, Informática & Celulares",
+      "short_name": "Tech, Informática & Celulares",
+      "emoji": "💻",
+      "avatar_file": "tech_celulares.jpg",
+      "description": "💻 Smartphones, notebooks, hardware PC, monitores, fones, áudio, vídeo e câmeras no Mercado Livre. Parte da Comunidade OfferFlow."
+    },
+    {
+      "key": "games_geek",
+      "title": "OfferFlow • 🎮 Games, Brinquedos & Livros",
+      "short_name": "Games, Brinquedos & Livros",
+      "emoji": "🎮",
+      "avatar_file": "games_geek.jpg",
+      "description": "🎮 Consoles, jogos físicos, controles, LEGO, board games, brinquedos e livros/HQs novos no Mercado Livre. Parte da Comunidade OfferFlow."
+    },
+    {
+      "key": "casa_eletro",
+      "title": "OfferFlow • 🏠 Casa, Eletro & Cozinha",
+      "short_name": "Casa, Eletro & Cozinha",
+      "emoji": "🏠",
+      "avatar_file": "casa_eletro.jpg",
+      "description": "🏠 Airfryers, cafeteiras, geladeiras, aspiradores, móveis, decoração e utilidades no Mercado Livre. Parte da Comunidade OfferFlow."
+    },
+    {
+      "key": "ferramentas_construcao",
+      "title": "OfferFlow • 🛠️ Ferramentas & Construção",
+      "short_name": "Ferramentas & Construção",
+      "emoji": "🛠️",
+      "avatar_file": "ferramentas_construcao.jpg",
+      "description": "🛠️ Furadeiras, parafusadeiras, kits de ferramentas, iluminação e materiais de construção no Mercado Livre. Parte da Comunidade OfferFlow."
+    },
+    {
+      "key": "moda_relogios",
+      "title": "OfferFlow • 👟 Moda, Calçados & Relógios",
+      "short_name": "Moda, Calçados & Relógios",
+      "emoji": "👟",
+      "avatar_file": "moda_relogios.jpg",
+      "description": "👟 Tênis, calçados, roupas, bolsas, mochilas, óculos, joias e relógios originais no Mercado Livre. Parte da Comunidade OfferFlow."
+    },
+    {
+      "key": "beleza_esportes",
+      "title": "OfferFlow • 💄 Beleza, Saúde & Esportes",
+      "short_name": "Beleza, Saúde & Esportes",
+      "emoji": "💄",
+      "avatar_file": "beleza_esportes.jpg",
+      "description": "💄 Perfumes, skincare, cuidados pessoais, cabelo, academia, bikes e esportes & fitness no Mercado Livre. Parte da Comunidade OfferFlow."
+    },
+    {
+      "key": "pet_bebes_papelaria",
+      "title": "OfferFlow • 🐾 Pet, Bebês & Papelaria",
+      "short_name": "Pet, Bebês & Papelaria",
+      "emoji": "🐾",
+      "avatar_file": "pet_bebes_papelaria.jpg",
+      "description": "🐾 Acessórios e rações Pet Shop, enxoval e carrinhos para Bebês, papelaria, arte, festas e instrumentos musicais no Mercado Livre. Parte da Comunidade OfferFlow."
+    }
+  ]
+}

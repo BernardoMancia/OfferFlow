@@ -421,3 +421,66 @@ def test_alerts_charts_showcase_expiry_and_panel(tmp_path: Path) -> None:
     assert len(panel_kb.inline_keyboard) == 4
     draft_kb = _build_draft_preview_keyboard("abc12345")
     assert len(draft_kb.inline_keyboard) == 2
+
+
+def test_whatsapp_formatter_channels_db_and_catalog(tmp_path: Path) -> None:
+    from classifier.catalogs import CHANNEL_CATALOG
+    from whatsapp_bot.formatter import (
+        format_whatsapp_offer_message,
+        format_whatsapp_top5_summary,
+    )
+
+    test_db = DatabaseManager(db_path=tmp_path / "wa_test.db")
+    all_wa = test_db.get_all_whatsapp_channels(include_hub=True)
+    assert len(all_wa) == 9
+    assert all_wa[0]["category_key"] == "hub"
+
+    ok = test_db.upsert_whatsapp_channel(
+        category_key="hub",
+        jid="120363000000000001@newsletter",
+        invite_url="https://whatsapp.com/channel/EXAMPLE_TEST_CODE",
+        photo_applied=True,
+        welcomed=True,
+    )
+    assert ok is True
+    hub_row = test_db.get_whatsapp_channel("hub")
+    assert hub_row is not None
+    assert hub_row["jid"] == "120363000000000001@newsletter"
+    assert hub_row["photo_applied"] == 1
+
+    offer = {
+        "title": "Monitor Gamer LG UltraGear 27 IPS 180Hz",
+        "price": 899.00,
+        "original_price": 1399.00,
+        "discount_pct": 36,
+        "coupon": "MELI10",
+        "is_full": True,
+        "condition": "new",
+        "seller_reputation": "green",
+        "topic_key": "tech_celulares",
+        "affiliate_url": "https://meli.la/2TestWa1",
+    }
+    wa_text = format_whatsapp_offer_message(
+        offer,
+        is_historical_low=True,
+        hub_url="https://whatsapp.com/channel/EXAMPLE_TEST_CODE",
+    )
+    assert "*TECH, INFORMÁTICA & CELULARES*" in wa_text
+    assert "~R$ 1.399,00~" in wa_text
+    assert "*Por: R$ 899,00*" in wa_text
+    assert "```MELI10```" in wa_text
+    assert "https://meli.la/2TestWa1" in wa_text
+    assert "https://whatsapp.com/channel/EXAMPLE_TEST_CODE" in wa_text
+
+    top5_wa = format_whatsapp_top5_summary([offer])
+    assert "TOP 5 OFERTAS DO DIA" in top5_wa
+    assert "https://meli.la/2TestWa1" in top5_wa
+
+    root_dir = Path(__file__).resolve().parent.parent
+    catalog_data = json.loads(
+        (root_dir / "whatsapp_bridge" / "catalog.json").read_text(encoding="utf-8")
+    )
+    catalog_keys = {c["key"] for c in catalog_data["channels"]}
+    assert catalog_keys == set(CHANNEL_CATALOG.keys())
+    for ch in catalog_data["channels"]:
+        assert (root_dir / "assets" / "channel_avatars" / ch["avatar_file"]).is_file()

@@ -19,6 +19,8 @@ IGNORED_DIRS = {
     "data",
     "logs",
     "backups",
+    "node_modules",
+    "auth_info",
 }
 IGNORED_FILES = {
     ".env",
@@ -102,6 +104,8 @@ def test_no_sensitive_data_or_vps_metadata_leaks() -> None:
                 "CENTRAL_MANIFEST_PATH",
                 "LOG_DB_PATH",
                 "SHOPEE_APP_SECRET",
+                "WHATSAPP_BRIDGE_SECRET",
+                "WHATSAPP_PAIRING_PHONE",
             ):
                 if v and v not in ("SEU_TOKEN_AQUI", "SEU_MATT_TOOL", "SEU_MATT_WORD", "SUA_TAG_DE_AFILIADO"):
                     secret_literals.append(v)
@@ -139,6 +143,8 @@ def test_no_sensitive_data_or_vps_metadata_leaks() -> None:
             assert low == ".env.example" or not low.endswith(".env"), f"Arquivo .env rastreado: {rel}"
             assert not low.endswith((".db", ".zip", ".log")), f"Arquivo sensível rastreado: {rel}"
             assert "historico_versoes" not in low, f"Histórico local rastreado: {rel}"
+            assert "auth_info/" not in low, f"Sessão WhatsApp rastreada: {rel}"
+            assert "whatsapp_channels.json" not in low, f"Estado WhatsApp rastreado: {rel}"
 
     for path in _iter_repo_files():
         if path.name == "test_security_no_leaks.py":

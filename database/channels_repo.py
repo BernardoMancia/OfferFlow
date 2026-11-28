@@ -169,3 +169,76 @@ class ChannelsRepoMixin:
             if clean.isdigit():
                 ids.add(int(clean))
         return sorted(ids)
+
+    def upsert_whatsapp_channel(
+        self,
+        category_key: str,
+        jid: str,
+        invite_url: Optional[str] = None,
+        photo_applied: bool = False,
+        welcomed: bool = False,
+    ) -> bool:
+        if category_key not in CHANNEL_CATALOG:
+            return False
+        spec = CHANNEL_CATALOG[category_key]
+        now = self._now_iso()
+        with self._lock:
+            conn = self._connect()
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO whatsapp_channels (
+                        category_key, channel_name, jid, invite_url,
+                        photo_applied, welcomed, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(category_key) DO UPDATE SET
+                        channel_name = excluded.channel_name,
+                        jid = excluded.jid,
+                        invite_url = COALESCE(excluded.invite_url, whatsapp_channels.invite_url),
+                        photo_applied = MAX(whatsapp_channels.photo_applied, excluded.photo_applied),
+                        welcomed = MAX(whatsapp_channels.welcomed, excluded.welcomed),
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        category_key,
+                        spec["title"],
+                        jid.strip(),
+                        invite_url,
+                        1 if photo_applied else 0,
+                        1 if welcomed else 0,
+                        now,
+                    ),
+                )
+                conn.commit()
+                return True
+            finally:
+                conn.close()
+
+    def get_whatsapp_channel(self, category_key: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                row = conn.execute(
+                    "SELECT * FROM whatsapp_channels WHERE category_key = ?",
+                    (category_key,),
+                ).fetchone()
+                return dict(row) if row else None
+            finally:
+                conn.close()
+
+    def get_all_whatsapp_channels(self, include_hub: bool = True) -> List[Dict[str, Any]]:
+        with self._lock:
+            conn = self._connect()
+            try:
+                if include_hub:
+                    rows = conn.execute(
+                        "SELECT * FROM whatsapp_channels ORDER BY CASE WHEN category_key = 'hub' THEN 0 ELSE 1 END, rowid"
+                    ).fetchall()
+                else:
+                    rows = conn.execute(
+                        "SELECT * FROM whatsapp_channels WHERE category_key != 'hub' ORDER BY rowid"
+                    ).fetchall()
+                return [dict(r) for r in rows]
+            finally:
+                conn.close()
